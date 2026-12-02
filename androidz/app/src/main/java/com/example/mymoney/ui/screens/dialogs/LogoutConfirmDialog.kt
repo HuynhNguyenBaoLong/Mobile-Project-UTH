@@ -3,16 +3,19 @@ package com.example.mymoney.ui.screens.dialogs
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -20,6 +23,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.mymoney.ui.components.VcnDialogButtonShape
+import com.example.mymoney.ui.components.VcnPopupDialog
 import com.example.mymoney.ui.theme.*
 
 @Composable
@@ -29,13 +34,84 @@ fun LogoutConfirmDialog(
     onConfirmLogout: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val displayName = userDisplayName?.takeIf { it.isNotBlank() } ?: "ABC"
-    val displayEmail = userEmail?.takeIf { it.isNotBlank() } ?: "abc@gmail.com"
+    val isRealAccount = !userEmail.isNullOrBlank()
+    val displayName = userDisplayName?.takeIf { it.isNotBlank() }
+        ?: if (isRealAccount) "Người dùng VCN" else "Khách VCN"
+    val displayEmail = userEmail?.takeIf { it.isNotBlank() } ?: "Chế độ khách (ẩn danh)"
+    var showSecurityDialog by remember { mutableStateOf(false) }
+
+    if (showSecurityDialog) {
+        VcnPopupDialog(
+            title = "Bảo mật & Dữ liệu VCN",
+            subtitle = "Đồng bộ an toàn qua Firebase",
+            icon = Icons.Default.Security,
+            iconBg = PastelBlue,
+            iconTint = Color(0xFF1E88E5),
+            onDismiss = { showSecurityDialog = false },
+            footer = {
+                Button(
+                    onClick = { showSecurityDialog = false },
+                    shape = VcnDialogButtonShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = VcnOrange, contentColor = Color.White),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                ) {
+                    Text("Đã hiểu", fontWeight = FontWeight.Bold)
+                }
+            }
+        ) {
+            Surface(
+                color = VcnSoftGray,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, VcnDividerGray),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "• Tài khoản được xác thực an toàn bằng Firebase Authentication.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VcnTextPrimary
+                    )
+                    Text(
+                        text = "• Toàn bộ giao dịch, ví, danh mục và ngân sách được lưu tách biệt theo từng người dùng trên Firebase Firestore — chỉ tài khoản của bạn mới có quyền đọc và chỉnh sửa.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VcnTextPrimary
+                    )
+                    Text(
+                        text = "• Khi đăng xuất khỏi tài khoản đã đăng ký email, dữ liệu vẫn được bảo toàn trên đám mây và sẽ tự động khôi phục khi bạn đăng nhập lại.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VcnTextPrimary
+                    )
+                }
+            }
+            if (!isRealAccount) {
+                Surface(
+                    color = VcnOrangeLight,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, VcnOrangeBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Lưu ý: Bạn đang ở chế độ Khách (ẩn danh). Hãy đăng ký tài khoản email trước khi đăng xuất nếu muốn giữ lại dữ liệu về sau.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VcnOrange,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(VcnSoftGray)
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -70,13 +146,18 @@ fun LogoutConfirmDialog(
                 shadowElevation = 1.dp,
                 modifier = Modifier.size(38.dp)
             ) {
-                IconButton(onClick = {}) {
-                    Icon(Icons.Default.Security, contentDescription = null, tint = VcnTextPrimary, modifier = Modifier.size(18.dp))
+                IconButton(onClick = { showSecurityDialog = true }) {
+                    Icon(
+                        imageVector = Icons.Default.Security,
+                        contentDescription = "Thông tin bảo mật dữ liệu",
+                        tint = VcnTextPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.weight(1f))
+        Spacer(modifier = Modifier.height(24.dp))
 
         // Main Card
         Card(
@@ -147,37 +228,71 @@ fun LogoutConfirmDialog(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(displayName, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, color = VcnTextPrimary)
-                            Text("$displayEmail • Đã đồng bộ", style = MaterialTheme.typography.labelSmall, color = VcnTextSecondary)
+                            Text(
+                                text = if (isRealAccount) "$displayEmail • Đã đồng bộ" else displayEmail,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VcnTextSecondary
+                            )
                         }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Safe data notice
-                Surface(
-                    color = VcnGreenBg,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                // Data preservation notice based on account type
+                if (isRealAccount) {
+                    Surface(
+                        color = VcnGreenBg,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = VcnGreen, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text(
-                                text = "Dữ liệu của bạn được giữ an toàn",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = VcnGreen
-                            )
-                            Text(
-                                text = "Các giao dịch, ví và ngân sách sẽ không bị mất khi đăng xuất.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = VcnGreen
-                            )
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = VcnGreen, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = "Dữ liệu của bạn được giữ an toàn",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = VcnGreen
+                                )
+                                Text(
+                                    text = "Các giao dịch, ví và ngân sách sẽ được khôi phục khi bạn đăng nhập lại bằng email.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VcnGreen
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Surface(
+                        color = VcnOrangeLight,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, VcnOrangeBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Warning, contentDescription = null, tint = VcnOrange, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = "Đang dùng tài khoản Khách (ẩn danh)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = VcnOrange
+                                )
+                                Text(
+                                    text = "Dữ liệu khách chỉ gắn với phiên ẩn danh này; nếu đăng xuất hoặc gỡ app, bạn sẽ không khôi phục lại được. Hãy đăng ký email nếu muốn lưu lâu dài.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VcnOrange
+                                )
+                            }
                         }
                     }
                 }
@@ -212,7 +327,7 @@ fun LogoutConfirmDialog(
             }
         }
 
-        Spacer(modifier = Modifier.weight(1f))
+        Spacer(modifier = Modifier.height(24.dp))
 
         Text(
             text = "Bạn có thể đăng nhập lại bất cứ lúc nào bằng email đã đăng ký.",

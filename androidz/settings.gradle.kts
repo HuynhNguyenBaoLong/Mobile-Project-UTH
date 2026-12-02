@@ -21,7 +21,7 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
- 
+
 rootProject.name = "androidz"
 include(":app")
  

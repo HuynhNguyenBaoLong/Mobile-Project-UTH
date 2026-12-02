@@ -52,4 +52,3 @@ sealed class AppTab(
         icon = Icons.Default.Person
     )
 }
-
