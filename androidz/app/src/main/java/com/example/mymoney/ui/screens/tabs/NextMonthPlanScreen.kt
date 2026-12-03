@@ -14,6 +14,8 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,12 +24,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mymoney.data.model.BudgetGoal
 import com.example.mymoney.ui.components.CategoryUiHelper
+import com.example.mymoney.util.DateTimeUtils
+import com.example.mymoney.ui.components.VcnDialogActionRow
+import com.example.mymoney.ui.components.VcnDialogFieldShape
+import com.example.mymoney.ui.components.VcnPopupDialog
+import com.example.mymoney.ui.components.VcnUsdInputHint
+import com.example.mymoney.ui.components.VcnVisualBadge
+import com.example.mymoney.ui.components.vcnOutlinedTextFieldColors
 import com.example.mymoney.ui.theme.*
 import com.example.mymoney.ui.viewmodel.FinanceViewModel
+import java.util.Locale
 import kotlin.math.abs
 
 @Composable
@@ -35,6 +47,20 @@ fun NextMonthPlanScreen(
     financeViewModel: FinanceViewModel,
     onBack: () -> Unit
 ) {
+    val currentMonthKey = DateTimeUtils.currentMonthKey()
+    val currentMonthShort = DateTimeUtils.shortMonthLabel(currentMonthKey)
+    val currentMonthNum = DateTimeUtils.monthNumberLabel(currentMonthKey)
+
+    val nextMonthKey = financeViewModel.nextMonthKey
+    val nextMonthLabel = financeViewModel.nextMonthLabel
+    val nextMonthShort = DateTimeUtils.shortMonthLabel(nextMonthKey)
+    val nextMonthNum = DateTimeUtils.monthNumberLabel(nextMonthKey)
+
+    // Đọc thực chi của tháng hiện tại và kế hoạch riêng của tháng sau (không bị ảnh hưởng bởi selectedMonthKey)
+    val currentMonthGoals = financeViewModel.getBudgetsForMonth(currentMonthKey)
+    val currentUsedByCategory = currentMonthGoals.associate { (it.categoryName ?: "") to (it.usedAmount ?: 0.0) }
+    val nextMonthGoals = financeViewModel.nextMonthBudgetGoals
+
     val totalCurrentExpense = financeViewModel.getTotalExpense()
     val nextMonthTargetTotal = financeViewModel.getTotalNextMonthBudget()
     val diffFromCurrent = nextMonthTargetTotal - totalCurrentExpense
@@ -44,52 +70,154 @@ fun NextMonthPlanScreen(
 
     var editingGoal by remember { mutableStateOf<BudgetGoal?>(null) }
     var editingInput by remember { mutableStateOf("") }
+    var editingError by remember { mutableStateOf<String?>(null) }
+    var showResetConfirm by remember { mutableStateOf(false) }
+
+    if (showResetConfirm) {
+        VcnPopupDialog(
+            title = "Đặt lại kế hoạch $nextMonthShort?",
+            subtitle = "Toàn bộ hạn mức dự kiến $nextMonthLabel sẽ quay về mặc định ban đầu.",
+            icon = Icons.Default.RestartAlt,
+            iconBg = VcnOrangeLight,
+            iconTint = VcnOrange,
+            onDismiss = { showResetConfirm = false },
+            footer = {
+                VcnDialogActionRow(
+                    dismissLabel = "Hủy",
+                    confirmLabel = "Đặt lại",
+                    onDismiss = { showResetConfirm = false },
+                    onConfirm = {
+                        financeViewModel.resetNextMonthPlan()
+                        showResetConfirm = false
+                    }
+                )
+            }
+        ) {
+            Text(
+                text = "Các thay đổi bạn đã tùy chỉnh cho $nextMonthLabel sẽ bị ghi đè.",
+                style = MaterialTheme.typography.bodySmall,
+                color = VcnTextSecondary
+            )
+        }
+    }
 
     if (editingGoal != null) {
         val currentGoal = editingGoal!!
-        AlertDialog(
-            onDismissRequest = { editingGoal = null },
-            title = {
-                Text(
-                    text = "Ngân sách T12: ${currentGoal.categoryName}",
-                    fontWeight = FontWeight.Bold
-                )
+        val usedThisMonth = currentUsedByCategory[currentGoal.categoryName ?: ""] ?: 0.0
+        val visual = CategoryUiHelper.getCategoryVisual(currentGoal.categoryName)
+        val quickTargets = listOf(1_000_000L to "1tr", 2_000_000L to "2tr", 3_000_000L to "3tr", 5_000_000L to "5tr")
+
+        VcnPopupDialog(
+            title = "Ngân sách $nextMonthNum: ${currentGoal.categoryName ?: "Khác"}",
+            subtitle = "Dự toán cho $nextMonthLabel",
+            icon = visual.icon,
+            iconBitmap = visual.customBitmap,
+            iconBg = visual.bgColor,
+            iconTint = visual.tintColor,
+            onDismiss = {
+                editingGoal = null
+                editingError = null
             },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            footer = {
+                VcnDialogActionRow(
+                    dismissLabel = "Hủy",
+                    confirmLabel = "Cập nhật",
+                    onDismiss = {
+                        editingGoal = null
+                        editingError = null
+                    },
+                    onConfirm = {
+                        val parsed = editingInput.toDoubleOrNull()
+                        if (parsed == null || parsed < 10_000.0) {
+                            editingError = "Vui lòng nhập hạn mức tối thiểu ${CategoryUiHelper.formatVnd(10_000.0)}"
+                        } else {
+                            financeViewModel.updateNextMonthBudget(currentGoal.categoryName ?: "", parsed)
+                            editingGoal = null
+                            editingError = null
+                        }
+                    }
+                )
+            }
+        ) {
+            Surface(
+                color = VcnSoftGray,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, VcnDividerGray),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = "Thực chi T11: ${CategoryUiHelper.formatVnd(currentGoal.usedAmount)}",
+                        text = "Thực chi $currentMonthNum",
                         style = MaterialTheme.typography.bodySmall,
                         color = VcnTextSecondary
                     )
-                    OutlinedTextField(
-                        value = editingInput,
-                        onValueChange = { input -> editingInput = input.filter { it.isDigit() } },
-                        label = { Text("Hạn mức tháng 12 (VND)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                    Text(
+                        text = CategoryUiHelper.formatVnd(usedThisMonth),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = VcnTextPrimary
                     )
                 }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val parsed = editingInput.toDoubleOrNull() ?: (currentGoal.nextMonthTarget ?: 0.0)
-                        financeViewModel.updateNextMonthBudget(currentGoal.categoryName ?: "", parsed)
-                        editingGoal = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = VcnOrange, contentColor = Color.White)
-                ) {
-                    Text("Cập nhật")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingGoal = null }) {
-                    Text("Hủy")
+            }
+            OutlinedTextField(
+                value = editingInput,
+                onValueChange = { input ->
+                    editingInput = input.filter { it.isDigit() }.take(12)
+                    editingError = null
+                },
+                label = { Text("Hạn mức $nextMonthShort (VND)") },
+                isError = editingError != null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                shape = VcnDialogFieldShape,
+                colors = vcnOutlinedTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (editingError != null) {
+                Text(
+                    text = editingError!!,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VcnRed,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                quickTargets.forEach { (value, label) ->
+                    val active = editingInput == value.toString()
+                    Surface(
+                        color = if (active) VcnOrangeLight else VcnSoftGray,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, if (active) VcnOrange else VcnDividerGray),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                editingInput = value.toString()
+                                editingError = null
+                            }
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (active) VcnOrange else VcnTextSecondary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+                    }
                 }
             }
-        )
+            VcnUsdInputHint()
+        }
     }
 
     LazyColumn(
@@ -120,32 +248,16 @@ fun NextMonthPlanScreen(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = "Kế hoạch tháng sau",
+                        text = "Kế hoạch $nextMonthShort",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = VcnTextPrimary
                     )
                 }
-                Surface(
-                    shape = CircleShape,
-                    color = VcnCardSurface,
-                    shadowElevation = 1.dp,
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    IconButton(onClick = {
-                        val firstGoal = financeViewModel.budgetGoals.firstOrNull()
-                        if (firstGoal != null) {
-                            editingGoal = firstGoal
-                            editingInput = (firstGoal.nextMonthTarget?.toLong() ?: 0L).toString()
-                        }
-                    }) {
-                        Icon(Icons.Default.Edit, contentDescription = "Sửa nhanh", tint = VcnTextPrimary, modifier = Modifier.size(18.dp))
-                    }
-                }
             }
         }
 
-        // Tháng 12/2025 + Đặt lại mặc định
+        // Tháng kế hoạch + Đặt lại mặc định
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -163,7 +275,7 @@ fun NextMonthPlanScreen(
                     ) {
                         Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = VcnOrange, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Tháng 12/2025", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Text(nextMonthLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -172,7 +284,7 @@ fun NextMonthPlanScreen(
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = VcnOrange,
-                    modifier = Modifier.clickable { financeViewModel.resetNextMonthPlan() }
+                    modifier = Modifier.clickable { showResetConfirm = true }
                 )
             }
         }
@@ -186,7 +298,7 @@ fun NextMonthPlanScreen(
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Text(
-                        text = "Ngân sách mục tiêu tháng 12",
+                        text = "Ngân sách mục tiêu $nextMonthShort",
                         color = Color(0xFFB4BAC5),
                         style = MaterialTheme.typography.labelMedium
                     )
@@ -198,7 +310,9 @@ fun NextMonthPlanScreen(
                         color = Color.White
                     )
                     Spacer(modifier = Modifier.height(14.dp))
-                    val ratio = if (totalCurrentExpense > 0) (nextMonthTargetTotal / totalCurrentExpense).toFloat().coerceIn(0f, 1f) else 1f
+                    val ratio = if (totalCurrentExpense > 0) {
+                        (nextMonthTargetTotal / totalCurrentExpense).toFloat().coerceIn(0f, 1f)
+                    } else 1f
                     LinearProgressIndicator(
                         progress = { ratio },
                         modifier = Modifier
@@ -214,7 +328,7 @@ fun NextMonthPlanScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column {
-                            Text("Tháng 11 đã chi", color = Color(0xFF9CA3AF), style = MaterialTheme.typography.labelSmall)
+                            Text("$currentMonthShort đã chi", color = Color(0xFF9CA3AF), style = MaterialTheme.typography.labelSmall)
                             Text(CategoryUiHelper.formatVnd(totalCurrentExpense), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
                         }
                         Column(horizontalAlignment = Alignment.End) {
@@ -231,10 +345,15 @@ fun NextMonthPlanScreen(
             }
         }
 
-        // Green Status Banner
+        // Plan Status Banner
         item {
+            val isIncreasePlan = totalCurrentExpense > 0.0 && reductionPercent < 0.0
+            val bannerBg = if (isIncreasePlan) VcnOrangeLight else VcnGreenBg
+            val bannerTint = if (isIncreasePlan) VcnOrange else VcnGreen
+            val bannerIcon = if (isIncreasePlan) Icons.Default.Warning else Icons.Default.CheckCircle
+
             Surface(
-                color = VcnGreenBg,
+                color = bannerBg,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -242,17 +361,18 @@ fun NextMonthPlanScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(12.dp)
                 ) {
-                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = VcnGreen, modifier = Modifier.size(18.dp))
+                    Icon(bannerIcon, contentDescription = null, tint = bannerTint, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (reductionPercent >= 0) {
-                            "Giảm ${String.format("%.1f", reductionPercent)}% so với chi tiêu thực tế tháng 11."
-                        } else {
-                            "Tăng ${String.format("%.1f", abs(reductionPercent))}% dự phòng cho tháng 12."
+                        text = when {
+                            totalCurrentExpense <= 0.0 -> "Kế hoạch $nextMonthShort được khởi tạo sẵn theo hạn mức mặc định."
+                            reductionPercent > 0 -> "Giảm ${String.format(Locale.US, "%.1f", reductionPercent)}% so với chi tiêu thực tế $currentMonthShort."
+                            reductionPercent < 0 -> "Tăng ${String.format(Locale.US, "%.1f", abs(reductionPercent))}% dự phòng cho $nextMonthShort."
+                            else -> "Kế hoạch $nextMonthShort tương đương chi tiêu thực tế $currentMonthShort."
                         },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = VcnGreen
+                        color = bannerTint
                     )
                 }
             }
@@ -261,7 +381,7 @@ fun NextMonthPlanScreen(
         // Hướng dẫn điều chỉnh
         item {
             Text(
-                text = "Điều chỉnh hạn mức từng danh mục cho tháng sau dựa trên mức thực chi tháng 11.",
+                text = "Điều chỉnh hạn mức từng danh mục cho $nextMonthShort dựa trên mức thực chi $currentMonthShort. Thay đổi này không ghi đè ngân sách $currentMonthShort.",
                 style = MaterialTheme.typography.labelSmall,
                 color = VcnTextSecondary
             )
@@ -286,9 +406,9 @@ fun NextMonthPlanScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    financeViewModel.budgetGoals.forEachIndexed { index, goal ->
-                        val nextVal = goal.nextMonthTarget ?: 0.0
-                        val usedVal = goal.usedAmount ?: 0.0
+                    nextMonthGoals.forEachIndexed { index, goal ->
+                        val nextVal = goal.targetAmount ?: 0.0
+                        val usedVal = currentUsedByCategory[goal.categoryName ?: ""] ?: 0.0
                         val delta = nextVal - usedVal
                         val visual = CategoryUiHelper.getCategoryVisual(goal.categoryName)
 
@@ -298,6 +418,7 @@ fun NextMonthPlanScreen(
                                 .clickable {
                                     editingGoal = goal
                                     editingInput = nextVal.toLong().toString()
+                                    editingError = null
                                 }
                                 .padding(vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -307,17 +428,25 @@ fun NextMonthPlanScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(32.dp)
-                                            .background(visual.bgColor, CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(visual.icon, contentDescription = null, tint = visual.tintColor, modifier = Modifier.size(16.dp))
-                                    }
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    VcnVisualBadge(
+                                        visual = visual,
+                                        boxSize = 32.dp,
+                                        iconSize = 16.dp
+                                    )
                                     Spacer(modifier = Modifier.width(10.dp))
-                                    Text(goal.categoryName ?: "", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        text = goal.categoryName ?: "",
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                                 Surface(
                                     color = VcnSoftGray,
@@ -350,7 +479,7 @@ fun NextMonthPlanScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "T11 đã chi: ${CategoryUiHelper.formatVnd(usedVal)}",
+                                    text = "$currentMonthNum đã chi: ${CategoryUiHelper.formatVnd(usedVal)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = VcnTextSecondary
                                 )
@@ -362,7 +491,7 @@ fun NextMonthPlanScreen(
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (delta < 0) VcnRed else if (delta > 0) VcnGreen else VcnTextSecondary
+                                    color = if (delta < 0) VcnGreen else if (delta > 0) VcnOrange else VcnTextSecondary
                                 )
                             }
 
@@ -375,31 +504,40 @@ fun NextMonthPlanScreen(
                             }
                         }
 
-                        if (index < financeViewModel.budgetGoals.lastIndex) {
+                        if (index < nextMonthGoals.lastIndex) {
                             HorizontalDivider(color = VcnDividerGray, thickness = 0.8.dp)
                         }
                     }
 
                     HorizontalDivider(color = VcnDividerGray, modifier = Modifier.padding(vertical = 8.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Tổng chi tháng 11", style = MaterialTheme.typography.bodySmall, color = VcnTextSecondary)
+                        Text("Tổng chi $currentMonthShort", style = MaterialTheme.typography.bodySmall, color = VcnTextSecondary)
                         Text(CategoryUiHelper.formatVnd(totalCurrentExpense), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = VcnRed)
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Tổng kế hoạch tháng 12", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                        Text("Tổng kế hoạch $nextMonthShort", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                         Text(CategoryUiHelper.formatVnd(nextMonthTargetTotal), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.ExtraBold, color = VcnOrange)
                     }
                 }
             }
         }
 
-        // Mức điều chỉnh đề xuất
+        // Mức điều chỉnh đề xuất (tính toán thật)
         item {
             Text("Mức điều chỉnh đề xuất", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         }
 
         item {
+            val topAdjustments = nextMonthGoals
+                .map { g ->
+                    val usedVal = currentUsedByCategory[g.categoryName ?: ""] ?: 0.0
+                    val nextVal = g.targetAmount ?: 0.0
+                    Triple(g, usedVal, nextVal - usedVal)
+                }
+                .sortedBy { it.third }
+                .take(3)
+
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = VcnCardSurface),
@@ -409,33 +547,49 @@ fun NextMonthPlanScreen(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    financeViewModel.budgetGoals.filter { it.categoryName in listOf("Ăn uống", "Mua sắm", "Di chuyển") }.forEach { g ->
+                    topAdjustments.forEach { (g, _, delta) ->
                         val visual = CategoryUiHelper.getCategoryVisual(g.categoryName)
+                        val deltaDesc = when {
+                            delta < 0 -> "Giảm ${CategoryUiHelper.formatVnd(abs(delta))}"
+                            delta > 0 -> "Tăng ${CategoryUiHelper.formatVnd(delta)}"
+                            else -> "Giữ nguyên"
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .background(visual.bgColor, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(visual.icon, contentDescription = null, tint = visual.tintColor, modifier = Modifier.size(16.dp))
-                            }
+                            VcnVisualBadge(
+                                visual = visual,
+                                boxSize = 30.dp,
+                                iconSize = 16.dp
+                            )
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
-                                Text(g.categoryName ?: "", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
-                                Text(g.recommendationNote ?: "", style = MaterialTheme.typography.labelSmall, color = VcnTextSecondary)
+                                Text(
+                                    text = "${g.categoryName ?: ""} • $deltaDesc",
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    text = g.recommendationNote ?: "",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VcnTextSecondary
+                                )
                             }
                         }
                     }
+
+                    val savingSummary = when {
+                        diffFromCurrent < 0 -> "Dự kiến tiết kiệm ${CategoryUiHelper.formatVnd(abs(diffFromCurrent))}/tháng so với thực chi $currentMonthShort."
+                        diffFromCurrent > 0 -> "Dự phòng tăng thêm ${CategoryUiHelper.formatVnd(diffFromCurrent)}/tháng so với thực chi $currentMonthShort."
+                        else -> "Tổng kế hoạch $nextMonthShort giữ bằng mức thực chi $currentMonthShort."
+                    }
                     Surface(
-                        color = VcnGreenBg,
+                        color = if (diffFromCurrent <= 0) VcnGreenBg else VcnOrangeLight,
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "250.000 + 350.000 - 100.000 + 50.000 = Tiết kiệm 550.000 đ/tháng",
+                            text = savingSummary,
                             style = MaterialTheme.typography.labelSmall,
-                            color = VcnGreen,
+                            color = if (diffFromCurrent <= 0) VcnGreen else VcnOrange,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(10.dp)
                         )
@@ -461,7 +615,11 @@ fun NextMonthPlanScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Cảnh báo khi đạt 80% ngân sách", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            text = "Cảnh báo khi đạt 80% / 100% ngân sách",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f).padding(end = 12.dp)
+                        )
                         Switch(
                             checked = financeViewModel.alertAt80Percent,
                             onCheckedChange = { financeViewModel.toggleAlertAt80Percent(it) },
@@ -474,11 +632,22 @@ fun NextMonthPlanScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Tự động áp dụng khi sang tháng 12", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            text = "Tự động áp dụng khi sang $nextMonthShort",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f).padding(end = 12.dp)
+                        )
                         Switch(
                             checked = financeViewModel.autoApplyNextMonth,
                             onCheckedChange = { financeViewModel.toggleAutoApplyNextMonth(it) },
                             colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = VcnOrange)
+                        )
+                    }
+                    if (!financeViewModel.autoApplyNextMonth) {
+                        Text(
+                            text = "Đang tắt tự động áp dụng: sang $nextMonthShort, VCN sẽ dùng hạn mức mặc định trừ khi bạn bật lại hoặc chỉnh thủ công.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VcnOrange
                         )
                     }
                 }
@@ -497,7 +666,7 @@ fun NextMonthPlanScreen(
             ) {
                 Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Lưu kế hoạch tháng 12", fontWeight = FontWeight.Bold)
+                Text("Lưu kế hoạch $nextMonthShort", fontWeight = FontWeight.Bold)
             }
         }
     }

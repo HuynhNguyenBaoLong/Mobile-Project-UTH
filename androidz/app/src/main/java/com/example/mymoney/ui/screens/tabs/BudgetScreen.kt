@@ -1,5 +1,6 @@
 package com.example.mymoney.ui.screens.tabs
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -11,6 +12,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -23,11 +25,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mymoney.data.model.BudgetGoal
 import com.example.mymoney.ui.components.BudgetSkeleton
+import com.example.mymoney.util.DateTimeUtils
 import com.example.mymoney.ui.components.CategoryUiHelper
+import com.example.mymoney.ui.components.VcnDialogActionRow
+import com.example.mymoney.ui.components.VcnDialogFieldShape
+import com.example.mymoney.ui.components.VcnDropdownShape
+import com.example.mymoney.ui.components.VcnPopupDialog
+import com.example.mymoney.ui.components.VcnUsdInputHint
+import com.example.mymoney.ui.components.VcnVisualBadge
+import com.example.mymoney.ui.components.vcnOutlinedTextFieldColors
 import com.example.mymoney.ui.theme.*
 import com.example.mymoney.ui.viewmodel.FinanceViewModel
 import kotlin.math.abs
@@ -45,60 +56,170 @@ fun BudgetScreen(
 
     var editingBudget by remember { mutableStateOf<BudgetGoal?>(null) }
     var budgetInput by remember { mutableStateOf("") }
+    var budgetError by remember { mutableStateOf<String?>(null) }
+    var showMonthDropdown by remember { mutableStateOf(false) }
 
     if (editingBudget != null) {
         val current = editingBudget!!
-        AlertDialog(
-            onDismissRequest = { editingBudget = null },
-            title = {
-                Text(
-                    text = "Sửa hạn mức: ${current.categoryName}",
-                    fontWeight = FontWeight.Bold
-                )
+        val visual = CategoryUiHelper.getCategoryVisual(current.categoryName)
+        val used = current.usedAmount ?: 0.0
+        val previewTarget = budgetInput.toDoubleOrNull() ?: 0.0
+        val previewRatio = if (previewTarget > 0.0) (used / previewTarget).toFloat().coerceIn(0f, 1f) else 0f
+        val quickTargets = listOf(1_000_000L to "1tr", 2_000_000L to "2tr", 3_000_000L to "3tr", 5_000_000L to "5tr")
+
+        VcnPopupDialog(
+            title = "Hạn mức: ${current.categoryName ?: "Khác"}",
+            subtitle = "Ngân sách dành cho ${financeViewModel.selectedMonth}",
+            icon = visual.icon,
+            iconBitmap = visual.customBitmap,
+            iconBg = visual.bgColor,
+            iconTint = visual.tintColor,
+            onDismiss = {
+                editingBudget = null
+                budgetError = null
             },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Đã chi: ${CategoryUiHelper.formatVnd(current.usedAmount)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = VcnTextSecondary
-                    )
-                    OutlinedTextField(
-                        value = budgetInput,
-                        onValueChange = { v -> budgetInput = v.filter { it.isDigit() } },
-                        label = { Text("Hạn mức tháng hiện tại (VND)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val parsed = budgetInput.toDoubleOrNull() ?: (current.targetAmount ?: 0.0)
-                        financeViewModel.updateCurrentMonthBudget(current.categoryName ?: "", parsed)
+            footer = {
+                VcnDialogActionRow(
+                    dismissLabel = "Hủy",
+                    confirmLabel = "Lưu hạn mức",
+                    onDismiss = {
                         editingBudget = null
+                        budgetError = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = VcnOrange, contentColor = Color.White)
+                    onConfirm = {
+                        val parsed = budgetInput.toDoubleOrNull()
+                        if (parsed == null || parsed < 10_000.0) {
+                            budgetError = "Hạn mức danh mục tối thiểu là 10.000 đ."
+                        } else {
+                            financeViewModel.updateCurrentMonthBudget(current.categoryName ?: "", parsed)
+                            editingBudget = null
+                            budgetError = null
+                        }
+                    }
+                )
+            }
+        ) {
+            Surface(
+                color = VcnSoftGray,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, VcnDividerGray),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Lưu hạn mức")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingBudget = null }) {
-                    Text("Hủy")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Đã chi (${financeViewModel.selectedMonth})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VcnTextSecondary
+                        )
+                        Text(
+                            text = CategoryUiHelper.formatVnd(used),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = VcnTextPrimary
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { previewRatio },
+                        color = if (previewTarget > 0 && used > previewTarget) VcnRed else VcnOrange,
+                        trackColor = VcnDividerGray,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(7.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                    )
                 }
             }
-        )
+            OutlinedTextField(
+                value = budgetInput,
+                onValueChange = { v ->
+                    budgetInput = v.filter { it.isDigit() }.take(12)
+                    budgetError = null
+                },
+                label = { Text("Hạn mức ${financeViewModel.selectedMonth} (VND)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                shape = VcnDialogFieldShape,
+                colors = vcnOutlinedTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                quickTargets.forEach { (value, label) ->
+                    val active = budgetInput == value.toString()
+                    Surface(
+                        color = if (active) VcnOrangeLight else VcnSoftGray,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, if (active) VcnOrange else VcnDividerGray),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                budgetInput = value.toString()
+                                budgetError = null
+                            }
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (active) VcnOrange else VcnTextSecondary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+                    }
+                }
+            }
+            VcnUsdInputHint()
+            if (!budgetError.isNullOrBlank()) {
+                Surface(
+                    color = VcnRedBg,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = budgetError!!,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VcnRed,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+        }
     }
 
-    val totalExpense = financeViewModel.getTotalExpense()
+    val goals = financeViewModel.budgetGoals
+    val totalExpense = financeViewModel.getSelectedMonthExpense()
     val monthlyBudgetLimit = financeViewModel.getTotalMonthlyBudget()
     val rawRatio = if (monthlyBudgetLimit > 0) (totalExpense / monthlyBudgetLimit).toFloat() else 0f
     val clampedRatio = rawRatio.coerceIn(0f, 1f)
     val diff = monthlyBudgetLimit - totalExpense
     val isOverBudget = diff < 0
+    val nextMonthShort = DateTimeUtils.monthNumberLabel(financeViewModel.nextMonthKey)
+
+    val overCategories = goals.filter { g ->
+        val target = g.targetAmount ?: 0.0
+        val used = g.usedAmount ?: 0.0
+        target > 0 && used > target
+    }
+    val warningCategories = goals.filter { g ->
+        val target = g.targetAmount ?: 0.0
+        val used = g.usedAmount ?: 0.0
+        target > 0 && (used / target) >= 0.8
+    }
+    val has80PercentAlert = financeViewModel.alertAt80Percent && (rawRatio >= 0.8f || warningCategories.isNotEmpty())
+    val hasOverCategory = overCategories.isNotEmpty()
 
     LazyColumn(
         modifier = Modifier
@@ -141,36 +262,73 @@ fun BudgetScreen(
             }
         }
 
-        // Month selector & quick links
+        // Month selector dropdown & quick links
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    color = VcnCardSurface,
-                    shape = RoundedCornerShape(20.dp),
-                    shadowElevation = 1.dp,
-                    modifier = Modifier.clickable { financeViewModel.cycleSelectedMonth(false) }
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                Box {
+                    Surface(
+                        color = VcnCardSurface,
+                        shape = RoundedCornerShape(20.dp),
+                        shadowElevation = 1.dp,
+                        modifier = Modifier.clickable { showMonthDropdown = true }
                     ) {
-                        Text(
-                            text = financeViewModel.selectedMonth,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = VcnTextPrimary
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.Default.KeyboardArrowDown,
-                            contentDescription = null,
-                            tint = VcnTextSecondary,
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = financeViewModel.selectedMonth,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = VcnTextPrimary
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Chọn tháng",
+                                tint = VcnTextSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+
+                    DropdownMenu(
+                        expanded = showMonthDropdown,
+                        onDismissRequest = { showMonthDropdown = false },
+                        containerColor = VcnCardSurface,
+                        shape = VcnDropdownShape,
+                        tonalElevation = 0.dp
+                    ) {
+                        financeViewModel.getSelectableMonthKeys().forEach { monthKey ->
+                            val isSelected = monthKey == financeViewModel.selectedMonthKey
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = DateTimeUtils.formatMonthTitle(monthKey),
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isSelected) VcnOrange else VcnTextPrimary
+                                    )
+                                },
+                                trailingIcon = if (isSelected) {
+                                    {
+                                        Icon(
+                                            Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = VcnOrange,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                } else null,
+                                onClick = {
+                                    financeViewModel.selectMonthKey(monthKey)
+                                    showMonthDropdown = false
+                                }
+                            )
+                        }
                     }
                 }
 
@@ -183,7 +341,7 @@ fun BudgetScreen(
                         modifier = Modifier.clickable { onOpenReports() }
                     )
                     Text(
-                        text = "Kế hoạch T12",
+                        text = "Kế hoạch $nextMonthShort",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = VcnOrange,
@@ -202,7 +360,7 @@ fun BudgetScreen(
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Text(
-                        text = "Ngân sách tháng",
+                        text = "Ngân sách ${financeViewModel.selectedMonth}",
                         color = Color(0xFFB4BAC5),
                         style = MaterialTheme.typography.labelMedium
                     )
@@ -233,7 +391,11 @@ fun BudgetScreen(
                             .fillMaxWidth()
                             .height(8.dp)
                             .clip(RoundedCornerShape(4.dp)),
-                        color = if (isOverBudget) VcnRed else VcnOrange,
+                        color = when {
+                            isOverBudget -> VcnRed
+                            rawRatio >= 0.8f -> VcnOrange
+                            else -> Color(0xFF66BB6A)
+                        },
                         trackColor = Color.White.copy(alpha = 0.16f)
                     )
 
@@ -249,7 +411,11 @@ fun BudgetScreen(
                             style = MaterialTheme.typography.labelSmall
                         )
                         Text(
-                            text = if (isOverBudget) "Vượt ${CategoryUiHelper.formatVnd(abs(diff))}" else "Còn ${CategoryUiHelper.formatVnd(diff)}",
+                            text = if (isOverBudget) {
+                                "Vượt ${CategoryUiHelper.formatVnd(abs(diff))}"
+                            } else {
+                                "Còn ${CategoryUiHelper.formatVnd(diff)}"
+                            },
                             color = if (isOverBudget) Color(0xFFFF8A80) else Color(0xFF81C784),
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.labelSmall
@@ -259,10 +425,35 @@ fun BudgetScreen(
             }
         }
 
-        // Status Banner
+        // Status Banner (cảnh báo vượt 100% hoặc chạm ngưỡng 80%)
         item {
+            val isBannerWarning = isOverBudget || hasOverCategory || has80PercentAlert
+            val bannerBg = when {
+                isOverBudget || hasOverCategory -> VcnRed.copy(alpha = 0.10f)
+                has80PercentAlert -> VcnOrangeLight
+                else -> VcnGreenBg
+            }
+            val bannerColor = when {
+                isOverBudget || hasOverCategory -> VcnRed
+                has80PercentAlert -> VcnOrange
+                else -> VcnGreen
+            }
+            val bannerText = when {
+                isOverBudget -> "Chi tiêu ${financeViewModel.selectedMonth} đã vượt ngân sách ${CategoryUiHelper.formatVnd(abs(diff))}. Hãy điều chỉnh kế hoạch tháng sau."
+                hasOverCategory -> {
+                    val names = overCategories.mapNotNull { it.categoryName }.joinToString(", ")
+                    "Cảnh báo: $names đã vượt hạn mức 100% trong ${financeViewModel.selectedMonth}."
+                }
+                has80PercentAlert && warningCategories.isNotEmpty() -> {
+                    val names = warningCategories.mapNotNull { it.categoryName }.joinToString(", ")
+                    "Cảnh báo ngưỡng 80%: $names đang sắp chạm hoặc vượt hạn mức trong ${financeViewModel.selectedMonth}."
+                }
+                has80PercentAlert -> "Tổng chi tiêu ${financeViewModel.selectedMonth} đã đạt ${(rawRatio * 100).toInt()}% hạn mức tháng."
+                else -> "Ngân sách ${financeViewModel.selectedMonth} đang được theo dõi sát sao và nằm trong tầm kiểm soát."
+            }
+
             Surface(
-                color = if (isOverBudget) VcnOrangeLight else VcnGreenBg,
+                color = bannerBg,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -271,20 +462,16 @@ fun BudgetScreen(
                     modifier = Modifier.padding(12.dp)
                 ) {
                     Icon(
-                        imageVector = if (isOverBudget) Icons.Default.Warning else Icons.Default.CheckCircle,
+                        imageVector = if (isBannerWarning) Icons.Default.Warning else Icons.Default.CheckCircle,
                         contentDescription = null,
-                        tint = if (isOverBudget) VcnOrange else VcnGreen,
+                        tint = bannerColor,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (isOverBudget) {
-                            "Chi tiêu đã vượt ngân sách ${CategoryUiHelper.formatVnd(abs(diff))}. Hãy điều chỉnh kế hoạch tháng sau."
-                        } else {
-                            "Ngân sách tháng đang được theo dõi sát sao và nằm trong tầm kiểm soát."
-                        },
+                        text = bannerText,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isOverBudget) VcnOrange else VcnGreen,
+                        color = bannerColor,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -314,18 +501,18 @@ fun BudgetScreen(
         }
 
         // Category Budget Cards
-        items(financeViewModel.budgetGoals) { item ->
-            val target = item.targetAmount ?: 1.0
+        items(goals) { item ->
+            val target = (item.targetAmount ?: 0.0).coerceAtLeast(0.0)
             val used = item.usedAmount ?: 0.0
-            val rawCatRatio = (used / target).toFloat()
+            val rawCatRatio = if (target > 0.0) (used / target).toFloat() else if (used > 0.0) 1f else 0f
             val clampedCatRatio = rawCatRatio.coerceIn(0f, 1f)
-            val pct = (rawCatRatio * 100).toInt()
+            val pct = if (target > 0.0) (rawCatRatio * 100).toInt() else 0
             val remainingCat = target - used
             val visual = CategoryUiHelper.getCategoryVisual(item.categoryName)
 
             val barColor = when {
-                rawCatRatio > 1.0f -> VcnRed
-                rawCatRatio >= 0.85f -> VcnOrange
+                rawCatRatio >= 1.0f -> VcnRed
+                rawCatRatio >= 0.8f -> VcnOrange
                 else -> VcnGreen
             }
 
@@ -338,6 +525,7 @@ fun BudgetScreen(
                     .clickable {
                         editingBudget = item
                         budgetInput = (item.targetAmount?.toLong() ?: 0L).toString()
+                        budgetError = null
                     }
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
@@ -346,22 +534,17 @@ fun BudgetScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .background(visual.bgColor, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = visual.icon,
-                                    contentDescription = null,
-                                    tint = visual.tintColor,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            VcnVisualBadge(
+                                visual = visual,
+                                boxSize = 38.dp,
+                                iconSize = 18.dp
+                            )
                             Spacer(modifier = Modifier.width(10.dp))
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = item.categoryName ?: "Danh mục",
                                     fontWeight = FontWeight.Bold,
@@ -375,7 +558,7 @@ fun BudgetScreen(
                                 )
                             }
                         }
-
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "$pct%",
                             fontWeight = FontWeight.Bold,
@@ -393,19 +576,19 @@ fun BudgetScreen(
                             .height(6.dp)
                             .clip(RoundedCornerShape(3.dp)),
                         color = barColor,
-                        trackColor = Color(0xFFEDEDED)
+                        trackColor = VcnDividerGray
                     )
 
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
                         text = when {
-                            remainingCat < 0 -> "⚠️ Vượt hạn mức ${CategoryUiHelper.formatVnd(abs(remainingCat))}"
-                            rawCatRatio >= 0.85f -> "⚠️ Sắp chạm hạn mức • Còn ${CategoryUiHelper.formatVnd(remainingCat)}"
-                            else -> "✓ Trong tầm kiểm soát • Còn ${CategoryUiHelper.formatVnd(remainingCat)}"
+                            remainingCat < 0 -> "Vượt hạn mức ${CategoryUiHelper.formatVnd(abs(remainingCat))}"
+                            rawCatRatio >= 0.8f -> "Sắp chạm hạn mức ($pct%) • Còn ${CategoryUiHelper.formatVnd(remainingCat)}"
+                            else -> "Trong tầm kiểm soát • Còn ${CategoryUiHelper.formatVnd(remainingCat)}"
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (remainingCat < 0 || rawCatRatio >= 0.85f) barColor else VcnGreen
+                        color = if (remainingCat < 0 || rawCatRatio >= 0.8f) barColor else VcnGreen
                     )
                 }
             }
@@ -434,7 +617,7 @@ fun BudgetScreen(
                 ) {
                     Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Kế hoạch T12", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text("Kế hoạch $nextMonthShort", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 }
             }
         }
