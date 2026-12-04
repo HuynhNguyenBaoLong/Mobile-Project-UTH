@@ -501,16 +501,18 @@ fun BudgetScreen(
         }
 
         // Category Budget Cards
-        items(goals) { item ->
+        items(goals, key = { it.id ?: it.categoryName ?: "" }) { item ->
             val target = (item.targetAmount ?: 0.0).coerceAtLeast(0.0)
+            val hasTarget = target > 0.0
             val used = item.usedAmount ?: 0.0
-            val rawCatRatio = if (target > 0.0) (used / target).toFloat() else if (used > 0.0) 1f else 0f
+            val rawCatRatio = if (hasTarget) (used / target).toFloat() else 0f
             val clampedCatRatio = rawCatRatio.coerceIn(0f, 1f)
-            val pct = if (target > 0.0) (rawCatRatio * 100).toInt() else 0
+            val pct = if (hasTarget) (rawCatRatio * 100).toInt() else 0
             val remainingCat = target - used
             val visual = CategoryUiHelper.getCategoryVisual(item.categoryName)
 
             val barColor = when {
+                !hasTarget -> VcnTextSecondary
                 rawCatRatio >= 1.0f -> VcnRed
                 rawCatRatio >= 0.8f -> VcnOrange
                 else -> VcnGreen
@@ -524,7 +526,7 @@ fun BudgetScreen(
                     .fillMaxWidth()
                     .clickable {
                         editingBudget = item
-                        budgetInput = (item.targetAmount?.toLong() ?: 0L).toString()
+                        budgetInput = if (target > 0.0) target.toLong().toString() else ""
                         budgetError = null
                     }
             ) {
@@ -552,7 +554,11 @@ fun BudgetScreen(
                                     color = VcnTextPrimary
                                 )
                                 Text(
-                                    text = "${CategoryUiHelper.formatVnd(used)} / ${CategoryUiHelper.formatVnd(target)}",
+                                    text = if (hasTarget) {
+                                        "${CategoryUiHelper.formatVnd(used)} / ${CategoryUiHelper.formatVnd(target)}"
+                                    } else {
+                                        "Đã chi ${CategoryUiHelper.formatVnd(used)} • Chưa đặt hạn mức"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = VcnTextSecondary
                                 )
@@ -560,10 +566,10 @@ fun BudgetScreen(
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "$pct%",
+                            text = if (hasTarget) "$pct%" else "Chưa đặt",
                             fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = barColor
+                            style = if (hasTarget) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelSmall,
+                            color = if (hasTarget) barColor else VcnOrange
                         )
                     }
 
@@ -583,12 +589,17 @@ fun BudgetScreen(
 
                     Text(
                         text = when {
+                            !hasTarget -> "Chạm để đặt hạn mức cho danh mục này"
                             remainingCat < 0 -> "Vượt hạn mức ${CategoryUiHelper.formatVnd(abs(remainingCat))}"
                             rawCatRatio >= 0.8f -> "Sắp chạm hạn mức ($pct%) • Còn ${CategoryUiHelper.formatVnd(remainingCat)}"
                             else -> "Trong tầm kiểm soát • Còn ${CategoryUiHelper.formatVnd(remainingCat)}"
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (remainingCat < 0 || rawCatRatio >= 0.8f) barColor else VcnGreen
+                        color = when {
+                            !hasTarget -> VcnOrange
+                            remainingCat < 0 || rawCatRatio >= 0.8f -> barColor
+                            else -> VcnGreen
+                        }
                     )
                 }
             }
