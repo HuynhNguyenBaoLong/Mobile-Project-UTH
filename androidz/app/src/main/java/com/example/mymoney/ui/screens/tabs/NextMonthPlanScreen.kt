@@ -408,6 +408,7 @@ fun NextMonthPlanScreen(
                 Column(modifier = Modifier.padding(14.dp)) {
                     nextMonthGoals.forEachIndexed { index, goal ->
                         val nextVal = goal.targetAmount ?: 0.0
+                        val hasTarget = nextVal > 0.0
                         val usedVal = currentUsedByCategory[goal.categoryName ?: ""] ?: 0.0
                         val delta = nextVal - usedVal
                         val visual = CategoryUiHelper.getCategoryVisual(goal.categoryName)
@@ -417,7 +418,7 @@ fun NextMonthPlanScreen(
                                 .fillMaxWidth()
                                 .clickable {
                                     editingGoal = goal
-                                    editingInput = nextVal.toLong().toString()
+                                    editingInput = if (hasTarget) nextVal.toLong().toString() else ""
                                     editingError = null
                                 }
                                 .padding(vertical = 8.dp),
@@ -458,10 +459,10 @@ fun NextMonthPlanScreen(
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                     ) {
                                         Text(
-                                            text = CategoryUiHelper.formatVnd(nextVal),
+                                            text = if (hasTarget) CategoryUiHelper.formatVnd(nextVal) else "Chưa đặt",
                                             fontWeight = FontWeight.Bold,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = VcnTextPrimary
+                                            color = if (hasTarget) VcnTextPrimary else VcnOrange
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Icon(
@@ -485,13 +486,19 @@ fun NextMonthPlanScreen(
                                 )
                                 Text(
                                     text = when {
+                                        !hasTarget -> "Chạm để đặt hạn mức"
                                         delta < 0 -> "Giảm ${CategoryUiHelper.formatVnd(abs(delta))}"
                                         delta > 0 -> "Tăng ${CategoryUiHelper.formatVnd(delta)}"
                                         else -> "Giữ nguyên"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (delta < 0) VcnGreen else if (delta > 0) VcnOrange else VcnTextSecondary
+                                    color = when {
+                                        !hasTarget -> VcnOrange
+                                        delta < 0 -> VcnGreen
+                                        delta > 0 -> VcnOrange
+                                        else -> VcnTextSecondary
+                                    }
                                 )
                             }
 
@@ -530,6 +537,7 @@ fun NextMonthPlanScreen(
 
         item {
             val topAdjustments = nextMonthGoals
+                .filter { (it.targetAmount ?: 0.0) > 0.0 }
                 .map { g ->
                     val usedVal = currentUsedByCategory[g.categoryName ?: ""] ?: 0.0
                     val nextVal = g.targetAmount ?: 0.0

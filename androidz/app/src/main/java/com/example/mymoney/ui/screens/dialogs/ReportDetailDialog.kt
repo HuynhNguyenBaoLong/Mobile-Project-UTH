@@ -74,11 +74,16 @@ fun ReportDetailDialog(
     val overBudget = totalExpense - monthlyBudget
     val nextMonthTotal = financeViewModel.getTotalMonthlyBudgetFor(targetNextMonthKey)
     val budgetGoals = financeViewModel.budgetGoals
+    val visibleBudgetGoals = budgetGoals.filter {
+        (it.targetAmount ?: 0.0) > 0.0 || (it.usedAmount ?: 0.0) > 0.0 || (it.prevMonthAmount ?: 0.0) > 0.0
+    }
     val nextMonthGoals = financeViewModel.getBudgetsForMonth(targetNextMonthKey)
+    val plannedNextMonthGoals = nextMonthGoals.filter { (it.targetAmount ?: 0.0) > 0.0 }
     val nextTargetMap = nextMonthGoals.associateBy { it.categoryName }
     val insights = financeViewModel.generateInsights()
 
-    val recommendations = budgetGoals
+    val recommendations = visibleBudgetGoals
+        .filter { (it.targetAmount ?: 0.0) > 0.0 || (nextTargetMap[it.categoryName]?.targetAmount ?: 0.0) > 0.0 }
         .map { goal ->
             val used = goal.usedAmount ?: 0.0
             val nextTarget = nextTargetMap[goal.categoryName]?.targetAmount ?: goal.nextMonthTarget ?: goal.targetAmount ?: 0.0
@@ -106,8 +111,8 @@ fun ReportDetailDialog(
         monthlyBudget = monthlyBudget,
         prevMonthExpense = prevMonthExpense,
         nextMonthTotal = nextMonthTotal,
-        budgetGoals = budgetGoals.toList(),
-        nextMonthGoals = nextMonthGoals.toList(),
+        budgetGoals = visibleBudgetGoals.toList(),
+        nextMonthGoals = plannedNextMonthGoals.toList(),
         insights = insights.toList(),
         recommendations = recommendations,
         isUsd = isUsd
@@ -342,11 +347,12 @@ fun ReportDetailDialog(
                         Text("NS", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = paperInkSecondary, textAlign = TextAlign.End)
                     }
                     HorizontalDivider(color = paperDivider)
-                    budgetGoals.forEach { g ->
+                    visibleBudgetGoals.forEach { g ->
                         val used = g.usedAmount ?: 0.0
-                        val target = (g.targetAmount ?: 1.0).coerceAtLeast(1.0)
-                        val diffCat = used - target
-                        val pctCat = (diffCat / target) * 100.0
+                        val rawTarget = g.targetAmount ?: 0.0
+                        val hasTarget = rawTarget > 0.0
+                        val diffCat = if (hasTarget) used - rawTarget else 0.0
+                        val pctCat = if (hasTarget) (diffCat / rawTarget) * 100.0 else 0.0
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(modifier = Modifier.fillMaxWidth()) {
                                 Text(
@@ -378,7 +384,7 @@ fun ReportDetailDialog(
                                     softWrap = false
                                 )
                                 Text(
-                                    text = CategoryUiHelper.formatNumberOnly(target),
+                                    text = if (hasTarget) CategoryUiHelper.formatNumberOnly(rawTarget) else "—",
                                     modifier = Modifier.weight(1f),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = paperInkSecondary,
@@ -389,13 +395,14 @@ fun ReportDetailDialog(
                             }
                             Text(
                                 text = when {
+                                    !hasTarget -> "Chưa đặt hạn mức"
                                     diffCat > 0 -> "Vượt ${CategoryUiHelper.formatVnd(diffCat)} so với ngân sách (+${String.format(Locale.US, "%.1f", pctCat)}%)"
                                     diffCat < 0 -> "Tiết kiệm ${CategoryUiHelper.formatVnd(-diffCat)} so với ngân sách (${String.format(Locale.US, "%.1f", pctCat)}%)"
                                     else -> "Đạt đúng 100% ngân sách đề ra"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 fontSize = 10.sp,
-                                color = if (diffCat > 0) paperRed else paperInkSecondary
+                                color = if (hasTarget && diffCat > 0) paperRed else paperInkSecondary
                             )
                         }
                         HorizontalDivider(color = paperDivider, thickness = 0.6.dp)
@@ -470,7 +477,7 @@ fun ReportDetailDialog(
                         modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        nextMonthGoals.forEach { g ->
+                        plannedNextMonthGoals.forEach { g ->
                             A4Row(g.categoryName ?: "", CategoryUiHelper.formatVnd(g.targetAmount), paperInkPrimary, paperInkSecondary)
                         }
                         HorizontalDivider(color = paperDivider, modifier = Modifier.padding(vertical = 4.dp))
