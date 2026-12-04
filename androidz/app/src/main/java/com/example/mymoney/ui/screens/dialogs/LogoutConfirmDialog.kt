@@ -11,7 +11,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
@@ -25,12 +24,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mymoney.ui.components.VcnDialogButtonShape
 import com.example.mymoney.ui.components.VcnPopupDialog
+import com.example.mymoney.ui.components.VcnUserAvatar
 import com.example.mymoney.ui.theme.*
 
 @Composable
 fun LogoutConfirmDialog(
     userDisplayName: String?,
     userEmail: String?,
+    avatarData: String? = null,
     onConfirmLogout: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -217,14 +218,10 @@ fun LogoutConfirmDialog(
                         modifier = Modifier.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .background(VcnOrange, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Default.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                        }
+                        VcnUserAvatar(
+                            avatarData = avatarData,
+                            size = 38.dp
+                        )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(displayName, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, color = VcnTextPrimary)

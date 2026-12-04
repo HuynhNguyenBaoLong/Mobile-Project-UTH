@@ -16,6 +16,7 @@ import androidx.compose.material3.Surface
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.view.WindowInsetsControllerCompat
+import com.example.mymoney.data.local.SqliteLocalFinanceStore
 import com.example.mymoney.notification.ReminderScheduler
 import com.example.mymoney.notification.VcnMessagingService
 import com.example.mymoney.ui.theme.AndroidzTheme
@@ -44,6 +45,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         touchSlopPx = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
+        financeViewModel.attachLocalStore(SqliteLocalFinanceStore(applicationContext))
         VcnFeedbackManager.init(this)
         VcnFeedbackManager.attachRootView(window.decorView)
         ReminderScheduler.ensureNotificationChannel(this)
