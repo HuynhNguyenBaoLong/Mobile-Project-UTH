@@ -90,7 +90,8 @@ fun SettingsScreen(
     onReplayOnboarding: () -> Unit = {},
     isRealLoggedIn: Boolean = !userProfile?.email.isNullOrBlank(),
     onUpdateDisplayName: (String, (Boolean) -> Unit) -> Unit = { _, done -> done(false) },
-    onSendPasswordReset: ((Boolean) -> Unit) -> Unit = { done -> done(false) }
+    onSendPasswordReset: ((Boolean) -> Unit) -> Unit = { done -> done(false) },
+    onSyncNow: () -> Unit = { financeViewModel.syncPendingToCloud(showFeedbackOnResult = true) }
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -677,6 +678,36 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = VcnTextSecondary
                     )
+                    Text(
+                        text = "• Lưu ngoại tuyến trên máy: SQLite (bảng giao dịch, ví, danh mục, ngân sách) & SharedPreferences (giao diện, cài đặt).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VcnTextSecondary
+                    )
+                    Text(
+                        text = if (financeViewModel.hasPendingCloudSync) {
+                            "• Có thay đổi ngoại tuyến chờ đồng bộ lên Firebase."
+                        } else {
+                            "• Trạng thái: Đã đồng bộ mới nhất với Firebase."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (financeViewModel.hasPendingCloudSync) VcnOrange else VcnGreen
+                    )
+                }
+            }
+
+            if (financeViewModel.hasPendingCloudSync) {
+                OutlinedButton(
+                    onClick = onSyncNow,
+                    border = BorderStroke(1.dp, VcnOrangeBorder),
+                    shape = VcnDialogButtonShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                ) {
+                    Icon(Icons.Default.SwapHoriz, contentDescription = null, tint = VcnOrange, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Đồng bộ lên Firebase ngay", color = VcnOrange, fontWeight = FontWeight.Bold)
                 }
             }
 

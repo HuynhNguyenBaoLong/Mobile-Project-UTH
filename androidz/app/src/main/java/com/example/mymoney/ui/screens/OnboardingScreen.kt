@@ -114,9 +114,6 @@ fun OnboardingScreen(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                SamplePreviewBadge()
-                Spacer(modifier = Modifier.height(14.dp))
-
                 when (page) {
                     0 -> OnboardingOverviewPreview()
                     1 -> OnboardingQuickEntryAndWalletPreview()
@@ -218,23 +215,6 @@ fun OnboardingScreen(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun SamplePreviewBadge() {
-    Surface(
-        color = VcnOrangeLight,
-        shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, VcnOrangeBorder)
-    ) {
-        Text(
-            text = "Dữ liệu minh họa • Sẽ dọn trống khi vào ứng dụng",
-            style = MaterialTheme.typography.labelSmall,
-            color = VcnOrange,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-        )
     }
 }
 

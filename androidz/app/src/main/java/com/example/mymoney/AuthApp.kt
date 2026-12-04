@@ -1,6 +1,12 @@
 package com.example.mymoney
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -35,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
+import com.example.mymoney.data.repository.TransactionRepository
 import com.example.mymoney.notification.ReminderScheduler
 import com.example.mymoney.ui.components.CategoryUiHelper
 import com.example.mymoney.ui.navigation.AppTab
@@ -111,12 +118,14 @@ fun AuthApp(
     val uiPrefs = remember(context) { context.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE) }
 
     val currentUid = authViewModel.userProfile?.uid
+    var initialSessionChecked by remember { mutableStateOf(false) }
     var showInitialOnboarding by remember { mutableStateOf(false) }
     var showReplayOnboarding by remember { mutableStateOf(false) }
 
-    LaunchedEffect(currentUid, authViewModel.isAuthOpen) {
-        if (!currentUid.isNullOrBlank() && !authViewModel.isAuthOpen) {
-            val doneKey = "${KEY_ONBOARDING_DONE}_$currentUid"
+    LaunchedEffect(initialSessionChecked, currentUid, authViewModel.isAuthOpen) {
+        if (initialSessionChecked && !authViewModel.isAuthOpen) {
+            val onboardingUid = currentUid ?: TransactionRepository.LOCAL_OFFLINE_GUEST_UID
+            val doneKey = "${KEY_ONBOARDING_DONE}_$onboardingUid"
             if (!uiPrefs.getBoolean(doneKey, false)) {
                 showInitialOnboarding = true
             }
@@ -129,10 +138,60 @@ fun AuthApp(
         VcnThemeState.isDark = uiPrefs.getBoolean(KEY_DARK_MODE_CACHE, false)
     }
 
-    // Đảm bảo phiên Firebase (tài khoản thật hoặc Khách ẩn danh) và nạp dữ liệu Firestore
+    // Đảm bảo phiên Firebase (tài khoản thật hoặc Khách ẩn danh) và nạp dữ liệu SQLite + Firestore
     LaunchedEffect(Unit) {
         authViewModel.ensureSessionUid { uid ->
-            financeViewModel.loadForUser(uid)
+            initialSessionChecked = true
+            financeViewModel.loadForUser(uid, migrateOfflineGuest = true)
+        }
+    }
+
+    fun recoverOfflineSessionAndSync(showFeedback: Boolean) {
+        if (authViewModel.userProfile == null && !authViewModel.isAuthOpen) {
+            authViewModel.ensureSessionUid { uid ->
+                if (!uid.isNullOrBlank()) {
+                    if (uiPrefs.getBoolean("${KEY_ONBOARDING_DONE}_${TransactionRepository.LOCAL_OFFLINE_GUEST_UID}", false)) {
+                        uiPrefs.edit { putBoolean("${KEY_ONBOARDING_DONE}_$uid", true) }
+                    }
+                    financeViewModel.loadForUser(uid, forceReload = true, migrateOfflineGuest = true)
+                    if (showFeedback) {
+                        financeViewModel.showFeedback("Đã kết nối và đồng bộ dữ liệu ngoại tuyến lên Firebase")
+                    }
+                } else if (showFeedback) {
+                    financeViewModel.showFeedback("Chưa có kết nối mạng, dữ liệu vẫn an toàn trên máy")
+                }
+            }
+        } else {
+            financeViewModel.syncPendingToCloud(showFeedbackOnResult = showFeedback)
+        }
+    }
+
+    // Tự động đồng bộ thay đổi ngoại tuyến (SQLite/SharedPreferences) lên Firebase ngay khi có mạng trở lại
+    DisposableEffect(context) {
+        val mainHandler = Handler(Looper.getMainLooper())
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                mainHandler.post {
+                    recoverOfflineSessionAndSync(showFeedback = false)
+                }
+            }
+        }
+        val registered = if (cm != null) {
+            runCatching {
+                val request = NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build()
+                cm.registerNetworkCallback(request, callback)
+                true
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+        onDispose {
+            if (registered && cm != null) {
+                runCatching { cm.unregisterNetworkCallback(callback) }
+            }
         }
     }
 
@@ -384,9 +443,8 @@ fun AuthApp(
                             isReplay = replay,
                             onStartClean = {
                                 if (showInitialOnboarding) {
-                                    currentUid?.let { uid ->
-                                        uiPrefs.edit { putBoolean("${KEY_ONBOARDING_DONE}_$uid", true) }
-                                    }
+                                    val onboardingUid = currentUid ?: TransactionRepository.LOCAL_OFFLINE_GUEST_UID
+                                    uiPrefs.edit { putBoolean("${KEY_ONBOARDING_DONE}_$onboardingUid", true) }
                                     showInitialOnboarding = false
                                 }
                                 showReplayOnboarding = false
@@ -440,7 +498,7 @@ fun AuthApp(
                         onContinueAsGuest = {
                             authViewModel.closeAuth {
                                 authViewModel.ensureSessionUid { uid ->
-                                    financeViewModel.loadForUser(uid)
+                                    financeViewModel.loadForUser(uid, migrateOfflineGuest = true)
                                 }
                             }
                         }
@@ -527,6 +585,7 @@ fun AuthApp(
                         LogoutConfirmDialog(
                             userDisplayName = authViewModel.userProfile?.displayName,
                             userEmail = authViewModel.userProfile?.email,
+                            avatarData = financeViewModel.userAvatarData,
                             onConfirmLogout = {
                                 financeViewModel.closeLogoutConfirm()
                                 ReminderScheduler.cancelReminder(context)
@@ -615,7 +674,8 @@ fun AuthApp(
                                             financeViewModel.showFeedback(msg)
                                             onDone(ok)
                                         }
-                                    }
+                                    },
+                                    onSyncNow = { recoverOfflineSessionAndSync(showFeedback = true) }
                                 )
 
                                 else -> OverviewScreen(

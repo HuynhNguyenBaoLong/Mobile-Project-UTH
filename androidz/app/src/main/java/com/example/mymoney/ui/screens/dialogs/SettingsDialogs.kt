@@ -3,7 +3,10 @@ package com.example.mymoney.ui.screens.dialogs
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +30,7 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayCircleOutline
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.*
@@ -36,11 +40,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
 import com.example.mymoney.data.model.CategoryItem
 import com.example.mymoney.data.model.WalletAccount
 import com.example.mymoney.ui.components.CategoryUiHelper
@@ -56,9 +66,9 @@ import com.example.mymoney.ui.components.VcnUsdInputHint
 import com.example.mymoney.ui.components.VcnUserAvatar
 import com.example.mymoney.ui.components.VcnVisualBadge
 import com.example.mymoney.ui.components.vcnOutlinedTextFieldColors
-import com.example.mymoney.ui.components.vcnTimePickerColors
 import com.example.mymoney.ui.theme.*
 import com.example.mymoney.util.CustomIconCodec
+import java.util.Locale
 
 @Composable
 internal fun AccountSettingsDialog(
@@ -1220,7 +1230,10 @@ internal fun CategoryEditorDialog(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable { isExpense = true }
+                            .clickable {
+                                isExpense = true
+                                if (selectedIconKey == "Wallet") selectedIconKey = "Fastfood"
+                            }
                     ) {
                         Text(
                             text = "Chi tiêu",
@@ -1786,7 +1799,7 @@ internal fun HelpAndFeedbackDialog(
         "Làm sao xóa toàn bộ dữ liệu hoặc đặt lại sổ từ đầu?" to
             "Vào tab Cá nhân (góc dưới bên phải) → chọn mục Bảo mật & Dữ liệu → bấm \"Đặt lại dữ liệu trống (0 giao dịch)\". Toàn bộ giao dịch và thông báo cũ sẽ được xóa sạch, số dư tất cả ví sẽ đặt lại về 0 đ.",
         "Tôi có thể đổi biểu tượng (icon) cho ví và danh mục không?" to
-            "Có! Trong tab Cá nhân, mở Quản lý ví hoặc Quản lý danh mục, bấm nút Sửa (biểu tượng bút) hoặc Thêm mới để tự do chọn biểu tượng từ kho icon có sẵn.",
+            "Có! Trong tab Cá nhân (Quản lý ví / Quản lý danh mục) hoặc ngay tại màn Nhập chi tiêu (Thêm danh mục / Mẫu thường dùng), bạn có thể tải file ảnh riêng (PNG, JPG, WebP) từ thiết bị hoặc chọn từ kho icon có sẵn.",
         "Làm sao sửa hoặc xóa một giao dịch đã ghi?" to
             "Chạm trực tiếp vào dòng giao dịch ở màn Tổng quan hoặc tab Giao dịch để mở chi tiết, sau đó bấm Sửa giao dịch hoặc Xóa. Số dư ví và ngân sách tháng sẽ tự động cập nhật lại.",
         "Dữ liệu của tôi được lưu ở đâu? Chế độ Khách có mất dữ liệu không?" to
@@ -1913,7 +1926,6 @@ internal fun HelpAndFeedbackDialog(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReminderTimePickerDialog(
     initialHour: Int,
@@ -1922,13 +1934,28 @@ internal fun ReminderTimePickerDialog(
     onTestNotification: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    val timePickerState = rememberTimePickerState(
-        initialHour = initialHour.coerceIn(0, 23),
-        initialMinute = initialMinute.coerceIn(0, 59),
-        is24Hour = true
-    )
-    var useKeyboardInput by remember { mutableStateOf(false) }
+    var selectedHour by remember { mutableIntStateOf(initialHour.coerceIn(0, 23)) }
+    var selectedMinute by remember { mutableIntStateOf(initialMinute.coerceIn(0, 59)) }
+    var useDirectInput by remember { mutableStateOf(false) }
+    var hourText by remember { mutableStateOf(String.format(Locale.US, "%02d", initialHour.coerceIn(0, 23))) }
+    var minuteText by remember { mutableStateOf(String.format(Locale.US, "%02d", initialMinute.coerceIn(0, 59))) }
+    var inputError by remember { mutableStateOf<String?>(null) }
     var testFeedback by remember { mutableStateOf<String?>(null) }
+
+    fun applyTime(h: Int, m: Int) {
+        val safeH = h.coerceIn(0, 23)
+        val safeM = m.coerceIn(0, 59)
+        selectedHour = safeH
+        selectedMinute = safeM
+        hourText = String.format(Locale.US, "%02d", safeH)
+        minuteText = String.format(Locale.US, "%02d", safeM)
+        inputError = null
+    }
+
+    val quickPresets = listOf(
+        8 to 0, 12 to 0, 18 to 30,
+        20 to 0, 20 to 30, 21 to 30
+    )
 
     VcnPopupDialog(
         title = "Chọn giờ nhắc nhở",
@@ -1942,7 +1969,19 @@ internal fun ReminderTimePickerDialog(
                 dismissLabel = "Hủy",
                 confirmLabel = "Lưu giờ nhắc",
                 onDismiss = onDismiss,
-                onConfirm = { onConfirm(timePickerState.hour, timePickerState.minute) }
+                onConfirm = {
+                    if (useDirectInput) {
+                        val h = hourText.toIntOrNull()
+                        val m = minuteText.toIntOrNull()
+                        if (h == null || h !in 0..23 || m == null || m !in 0..59) {
+                            inputError = "Vui lòng nhập giờ từ 00–23 và phút từ 00–59."
+                            return@VcnDialogActionRow
+                        }
+                        onConfirm(h, m)
+                    } else {
+                        onConfirm(selectedHour, selectedMinute)
+                    }
+                }
             )
         }
     ) {
@@ -1951,23 +1990,49 @@ internal fun ReminderTimePickerDialog(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Thanh giờ đã chọn + Nút chuyển Cuộn chọn / Nhập số
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = if (useKeyboardInput) "Chế độ nhập giờ" else "Chế độ chọn đồng hồ",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = VcnTextSecondary
-                )
+                Surface(
+                    color = VcnOrangeLight,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, VcnOrangeBorder)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Schedule,
+                            contentDescription = null,
+                            tint = VcnOrange,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = String.format(Locale.US, "Hằng ngày • %02d:%02d", selectedHour, selectedMinute),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = VcnOrange
+                        )
+                    }
+                }
+
                 Surface(
                     color = VcnSoftGray,
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, VcnDividerGray),
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable { useKeyboardInput = !useKeyboardInput }
+                        .clickable {
+                            useDirectInput = !useDirectInput
+                            hourText = String.format(Locale.US, "%02d", selectedHour)
+                            minuteText = String.format(Locale.US, "%02d", selectedMinute)
+                            inputError = null
+                        }
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1975,13 +2040,13 @@ internal fun ReminderTimePickerDialog(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            imageVector = if (useKeyboardInput) Icons.Default.Schedule else Icons.Default.Keyboard,
+                            imageVector = if (useDirectInput) Icons.Default.Schedule else Icons.Default.Keyboard,
                             contentDescription = null,
                             tint = VcnOrange,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = if (useKeyboardInput) "Mặt đồng hồ" else "Nhập số",
+                            text = if (useDirectInput) "Cuộn chọn" else "Nhập số",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = VcnOrange
@@ -1989,17 +2054,152 @@ internal fun ReminderTimePickerDialog(
                     }
                 }
             }
-            if (useKeyboardInput) {
-                TimeInput(
-                    state = timePickerState,
-                    colors = vcnTimePickerColors()
-                )
-            } else {
-                TimePicker(
-                    state = timePickerState,
-                    colors = vcnTimePickerColors()
-                )
+
+            // Gợi ý nhanh các khung giờ phổ biến (2 hàng x 3 cột)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                quickPresets.chunked(3).forEach { rowPresets ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowPresets.forEach { (presetH, presetM) ->
+                            val isSelected = selectedHour == presetH && selectedMinute == presetM
+                            Surface(
+                                color = if (isSelected) VcnOrangeLight else VcnSoftGray,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = if (isSelected) VcnOrange else VcnDividerGray
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { applyTime(presetH, presetM) }
+                            ) {
+                                Text(
+                                    text = String.format(Locale.US, "%02d:%02d", presetH, presetM),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    color = if (isSelected) VcnOrange else VcnTextPrimary,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
+
+            if (useDirectInput) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = hourText,
+                        onValueChange = { raw ->
+                            val digits = raw.filter { it.isDigit() }.take(2)
+                            hourText = digits
+                            inputError = null
+                            digits.toIntOrNull()?.takeIf { it in 0..23 }?.let { selectedHour = it }
+                        },
+                        label = { Text("Giờ (0–23)") },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            color = VcnTextPrimary
+                        ),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = VcnDialogFieldShape,
+                        colors = vcnOutlinedTextFieldColors(),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = ":",
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = VcnOrange
+                    )
+                    OutlinedTextField(
+                        value = minuteText,
+                        onValueChange = { raw ->
+                            val digits = raw.filter { it.isDigit() }.take(2)
+                            minuteText = digits
+                            inputError = null
+                            digits.toIntOrNull()?.takeIf { it in 0..59 }?.let { selectedMinute = it }
+                        },
+                        label = { Text("Phút (0–59)") },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            color = VcnTextPrimary
+                        ),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = VcnDialogFieldShape,
+                        colors = vcnOutlinedTextFieldColors(),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            } else {
+                Surface(
+                    color = VcnSoftGray,
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, VcnDividerGray),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        VcnNumberWheelColumn(
+                            label = "Giờ",
+                            value = selectedHour,
+                            maxValue = 23,
+                            onValueChange = { applyTime(it, selectedMinute) }
+                        )
+                        Text(
+                            text = ":",
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = VcnOrange,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
+                        VcnNumberWheelColumn(
+                            label = "Phút",
+                            value = selectedMinute,
+                            maxValue = 59,
+                            onValueChange = { applyTime(selectedHour, it) }
+                        )
+                    }
+                }
+            }
+
+            if (!inputError.isNullOrBlank()) {
+                Surface(
+                    color = VcnRedBg,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = inputError!!,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VcnRed,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+
             OutlinedButton(
                 onClick = {
                     onTestNotification()
@@ -2029,6 +2229,153 @@ internal fun ReminderTimePickerDialog(
                         style = MaterialTheme.typography.labelSmall,
                         color = VcnGreen,
                         modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VcnNumberWheelColumn(
+    label: String,
+    value: Int,
+    maxValue: Int,
+    onValueChange: (Int) -> Unit
+) {
+    val itemHeightDp = 44.dp
+    val itemHeightPx = with(LocalDensity.current) { itemHeightDp.toPx() }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = value.coerceIn(0, maxValue))
+    val currentValue by rememberUpdatedState(value)
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(listState, maxValue, itemHeightPx) {
+        snapshotFlow { listState.isScrollInProgress }
+            .distinctUntilChanged()
+            .filter { !it }
+            .collect {
+                val centered = (
+                    listState.firstVisibleItemIndex +
+                        if (listState.firstVisibleItemScrollOffset >= itemHeightPx / 2f) 1 else 0
+                    ).coerceIn(0, maxValue)
+                if (centered != currentValue) {
+                    currentOnValueChange(centered)
+                }
+            }
+    }
+
+    LaunchedEffect(value) {
+        val currentCentered = (
+            listState.firstVisibleItemIndex +
+                if (listState.firstVisibleItemScrollOffset >= itemHeightPx / 2f) 1 else 0
+            ).coerceIn(0, maxValue)
+        if (currentCentered != value && !listState.isScrollInProgress) {
+            listState.animateScrollToItem(value.coerceIn(0, maxValue))
+        }
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = VcnTextSecondary
+        )
+        Box(
+            modifier = Modifier
+                .width(92.dp)
+                .height(itemHeightDp * 3),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                color = VcnOrangeLight,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.2.dp, VcnOrangeBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(itemHeightDp)
+            ) {}
+
+            LazyColumn(
+                state = listState,
+                flingBehavior = rememberSnapFlingBehavior(lazyListState = listState),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                item(key = "top_spacer") {
+                    Spacer(modifier = Modifier.height(itemHeightDp))
+                }
+                items(count = maxValue + 1, key = { it }) { num ->
+                    val isSelected = num == value
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(itemHeightDp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                currentOnValueChange(num)
+                                scope.launch { listState.animateScrollToItem(num) }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = String.format(Locale.US, "%02d", num),
+                            fontSize = if (isSelected) 24.sp else 16.sp,
+                            fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                            color = if (isSelected) VcnOrange else VcnTextSecondary.copy(alpha = 0.55f)
+                        )
+                    }
+                }
+                item(key = "bottom_spacer") {
+                    Spacer(modifier = Modifier.height(itemHeightDp))
+                }
+            }
+        }
+
+        val count = maxValue + 1
+        Row(
+            modifier = Modifier.width(92.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Surface(
+                color = VcnCardSurface,
+                shape = RoundedCornerShape(9.dp),
+                border = BorderStroke(1.dp, VcnDividerGray),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .clickable { onValueChange((value - 1 + count) % count) }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Remove,
+                        contentDescription = "Giảm $label",
+                        tint = VcnTextPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            Surface(
+                color = VcnCardSurface,
+                shape = RoundedCornerShape(9.dp),
+                border = BorderStroke(1.dp, VcnDividerGray),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .clickable { onValueChange((value + 1) % count) }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Tăng $label",
+                        tint = VcnTextPrimary,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
