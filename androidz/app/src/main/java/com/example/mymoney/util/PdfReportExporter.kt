@@ -422,9 +422,10 @@ object PdfReportExporter {
             data.budgetGoals.forEach { g ->
                 ensureSpace(32f)
                 val used = g.usedAmount ?: 0.0
-                val target = (g.targetAmount ?: 1.0).coerceAtLeast(1.0)
-                val diffCat = used - target
-                val pctCat = (diffCat / target) * 100.0
+                val rawTarget = g.targetAmount ?: 0.0
+                val hasTarget = rawTarget > 0.0
+                val diffCat = if (hasTarget) used - rawTarget else 0.0
+                val pctCat = if (hasTarget) (diffCat / rawTarget) * 100.0 else 0.0
                 val catLabel = TextUtils.ellipsize(
                     g.categoryName ?: "Khác",
                     catTextPaint,
@@ -435,15 +436,16 @@ object PdfReportExporter {
                 canvas.drawText(catLabel, col1X, y + 10f, bodyBoldPaint)
                 canvas.drawText(CategoryUiHelper.formatNumberOnly(g.prevMonthAmount), col2X, y + 10f, rightNormalPaint)
                 canvas.drawText(CategoryUiHelper.formatNumberOnly(used), col3X, y + 10f, rightBoldPaint)
-                canvas.drawText(CategoryUiHelper.formatNumberOnly(target), col4X, y + 10f, rightNormalPaint)
+                canvas.drawText(if (hasTarget) CategoryUiHelper.formatNumberOnly(rawTarget) else "—", col4X, y + 10f, rightNormalPaint)
 
                 val statusText = when {
+                    !hasTarget -> "Chưa đặt hạn mức"
                     diffCat > 0 -> "Vượt ${CategoryUiHelper.formatVnd(diffCat)} (+${String.format(Locale.US, "%.1f", pctCat)}%)"
                     diffCat < 0 -> "Tiết kiệm ${CategoryUiHelper.formatVnd(-diffCat)} (${String.format(Locale.US, "%.1f", pctCat)}%)"
                     else -> "Đạt đúng 100% ngân sách"
                 }
                 val statusPaint = Paint(smallPaint).apply {
-                    color = if (diffCat > 0) COLOR_RED else COLOR_TEXT_SECONDARY
+                    color = if (hasTarget && diffCat > 0) COLOR_RED else COLOR_TEXT_SECONDARY
                 }
                 canvas.drawText(statusText, col1X, y + 22f, statusPaint)
                 y += 28f

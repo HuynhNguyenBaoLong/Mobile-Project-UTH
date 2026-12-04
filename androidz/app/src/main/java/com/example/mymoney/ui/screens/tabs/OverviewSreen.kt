@@ -202,6 +202,7 @@ fun OverviewScreen(
                 VcnDialogActionRow(
                     dismissLabel = "Hủy",
                     confirmLabel = "Xóa tất cả",
+                    confirmColor = VcnRed,
                     onDismiss = { showClearNotifsConfirm = false },
                     onConfirm = {
                         financeViewModel.clearAllNotifications()
