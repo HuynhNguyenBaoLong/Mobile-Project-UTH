@@ -7,6 +7,7 @@ data class BudgetGoal(
     val targetAmount: Double? = null,
     val usedAmount: Double? = null,
     val monthYear: String? = null,
+    val monthKey: String? = null,
     val prevMonthAmount: Double? = null,
     val nextMonthTarget: Double? = null,
     val recommendationNote: String? = null
